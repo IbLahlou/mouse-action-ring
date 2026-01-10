@@ -1,0 +1,21 @@
+# udev rules for MX Master 4 Action Ring access
+# Place this file in /etc/udev/rules.d/
+
+# Allow access to /dev/uinput for creating virtual input devices
+KERNEL=="uinput", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Logitech MX Master 4 - Allow input group to access the device
+# USB receiver
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Logitech Unifying Receiver (for older MX Master devices that might use it)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c52b", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Logitech Bolt Receiver (newer devices)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c548", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Grant access to all Logitech input devices (broader rule)
+SUBSYSTEM=="input", ATTRS{idVendor}=="046d", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", MODE="0660", GROUP="input", TAG+="uaccess"
