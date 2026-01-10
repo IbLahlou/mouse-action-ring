@@ -185,6 +185,8 @@ class ActionRingDaemon:
             username = os.environ.get('SUDO_USER')
             self.logger.info(f"SUDO_USER: {username}")
 
+            # Also try to extract display from who output
+            who_display = None
             if not username:
                 # Try to find active graphical session
                 self.logger.info("Trying to find active user with 'who' command...")
@@ -194,7 +196,14 @@ class ActionRingDaemon:
                     for line in result.stdout.split('\n'):
                         if line and '(:' in line:  # Has X display
                             username = line.split()[0]
-                            self.logger.info(f"Found user from who: {username}")
+                            # Extract display from (:<number>)
+                            import re
+                            match = re.search(r'\(:([\d]+)\)', line)
+                            if match:
+                                who_display = f':{match.group(1)}'
+                                self.logger.info(f"Found user from who: {username}, display: {who_display}")
+                            else:
+                                self.logger.info(f"Found user from who: {username}")
                             break
                 except Exception as e:
                     self.logger.warning(f"Failed to run who: {e}")
@@ -215,40 +224,44 @@ class ActionRingDaemon:
                 return
 
             # Find the display by checking active sessions
-            display = None
+            display = who_display  # Use display from who if found
             xauthority = None
 
-            # Try to get display from loginctl
-            self.logger.info("Trying to get display from loginctl...")
-            try:
-                result = subprocess.run(
-                    ['loginctl', 'list-sessions', '--no-legend'],
-                    capture_output=True, text=True, timeout=2
-                )
-                self.logger.info(f"loginctl list-sessions output: {result.stdout}")
+            if display:
+                self.logger.info(f"Using display from who: {display}")
 
-                for line in result.stdout.split('\n'):
-                    if username in line:
-                        session_id = line.split()[0]
-                        self.logger.info(f"Found session {session_id} for user {username}")
+            # Try to get display from loginctl (if not already found from who)
+            if not display:
+                self.logger.info("Trying to get display from loginctl...")
+                try:
+                    result = subprocess.run(
+                        ['loginctl', 'list-sessions', '--no-legend'],
+                        capture_output=True, text=True, timeout=2
+                    )
+                    self.logger.info(f"loginctl list-sessions output: {result.stdout}")
 
-                        # Get session info
-                        session_info = subprocess.run(
-                            ['loginctl', 'show-session', session_id, '-p', 'Display', '-p', 'Type'],
-                            capture_output=True, text=True, timeout=2
-                        )
-                        self.logger.info(f"Session info: {session_info.stdout}")
+                    for line in result.stdout.split('\n'):
+                        if username in line:
+                            session_id = line.split()[0]
+                            self.logger.info(f"Found session {session_id} for user {username}")
 
-                        for info_line in session_info.stdout.split('\n'):
-                            if info_line.startswith('Display='):
-                                display = info_line.split('=', 1)[1].strip()
-                                self.logger.info(f"Found display from loginctl: {display}")
-                                if display:
-                                    break
-                        if display:
-                            break
-            except Exception as e:
-                self.logger.warning(f"Could not get display from loginctl: {e}")
+                            # Get session info
+                            session_info = subprocess.run(
+                                ['loginctl', 'show-session', session_id, '-p', 'Display', '-p', 'Type'],
+                                capture_output=True, text=True, timeout=2
+                            )
+                            self.logger.info(f"Session info: {session_info.stdout}")
+
+                            for info_line in session_info.stdout.split('\n'):
+                                if info_line.startswith('Display='):
+                                    display = info_line.split('=', 1)[1].strip()
+                                    self.logger.info(f"Found display from loginctl: {display}")
+                                    if display:
+                                        break
+                            if display:
+                                break
+                except Exception as e:
+                    self.logger.warning(f"Could not get display from loginctl: {e}")
 
             # Fallback: check common X11 sockets
             if not display:

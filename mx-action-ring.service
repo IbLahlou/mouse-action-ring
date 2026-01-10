@@ -12,10 +12,10 @@ RestartSec=5s
 
 # Security hardening
 NoNewPrivileges=true
-PrivateTmp=true
+PrivateTmp=false
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/dev/input /dev/uinput
+ReadWritePaths=/dev/input /dev/uinput /tmp /run/user
 
 # Resource limits
 MemoryMax=100M
