@@ -181,20 +181,27 @@ class ActionRingDaemon:
 
             # Find the logged-in user and their display
             # Get user from SUDO_USER or find active session
+            self.logger.info("Starting display detection...")
             username = os.environ.get('SUDO_USER')
+            self.logger.info(f"SUDO_USER: {username}")
+
             if not username:
                 # Try to find active graphical session
+                self.logger.info("Trying to find active user with 'who' command...")
                 try:
                     result = subprocess.run(['who'], capture_output=True, text=True)
+                    self.logger.info(f"who output: {result.stdout}")
                     for line in result.stdout.split('\n'):
                         if line and '(:' in line:  # Has X display
                             username = line.split()[0]
+                            self.logger.info(f"Found user from who: {username}")
                             break
-                except:
-                    pass
+                except Exception as e:
+                    self.logger.warning(f"Failed to run who: {e}")
 
             if not username:
                 username = 'ild01'  # Fallback to your username
+                self.logger.info(f"Using fallback username: {username}")
 
             # Get user's info
             try:
@@ -202,8 +209,9 @@ class ActionRingDaemon:
                 user_uid = pw_record.pw_uid
                 user_gid = pw_record.pw_gid
                 user_home = pw_record.pw_dir
-            except:
-                self.logger.error(f"Could not find user: {username}")
+                self.logger.info(f"User info: uid={user_uid}, gid={user_gid}, home={user_home}")
+            except Exception as e:
+                self.logger.error(f"Could not find user {username}: {e}")
                 return
 
             # Find the display by checking active sessions
@@ -211,22 +219,30 @@ class ActionRingDaemon:
             xauthority = None
 
             # Try to get display from loginctl
+            self.logger.info("Trying to get display from loginctl...")
             try:
                 result = subprocess.run(
                     ['loginctl', 'list-sessions', '--no-legend'],
                     capture_output=True, text=True, timeout=2
                 )
+                self.logger.info(f"loginctl list-sessions output: {result.stdout}")
+
                 for line in result.stdout.split('\n'):
                     if username in line:
                         session_id = line.split()[0]
+                        self.logger.info(f"Found session {session_id} for user {username}")
+
                         # Get session info
                         session_info = subprocess.run(
                             ['loginctl', 'show-session', session_id, '-p', 'Display', '-p', 'Type'],
                             capture_output=True, text=True, timeout=2
                         )
+                        self.logger.info(f"Session info: {session_info.stdout}")
+
                         for info_line in session_info.stdout.split('\n'):
                             if info_line.startswith('Display='):
                                 display = info_line.split('=', 1)[1].strip()
+                                self.logger.info(f"Found display from loginctl: {display}")
                                 if display:
                                     break
                         if display:
@@ -236,18 +252,21 @@ class ActionRingDaemon:
 
             # Fallback: check common X11 sockets
             if not display:
+                self.logger.info("Display not found via loginctl, checking X11 sockets...")
                 for candidate in [':1', ':0']:
                     socket_path = f'/tmp/.X11-unix/X{candidate[1:]}'
+                    self.logger.info(f"Checking for {socket_path}...")
                     if os.path.exists(socket_path):
                         display = candidate
-                        self.logger.info(f"Found X11 socket at {socket_path}")
+                        self.logger.info(f"Found X11 socket at {socket_path}, using DISPLAY={display}")
                         break
 
             if not display:
-                self.logger.error("Could not find display")
+                self.logger.error("Could not find display - tried loginctl and X11 sockets")
                 return
 
             # Find XAUTHORITY file - check multiple locations
+            self.logger.info("Searching for XAUTHORITY file...")
             xauthority_locations = [
                 f'/run/user/{user_uid}/gdm/Xauthority',  # GDM location
                 f'{user_home}/.Xauthority',               # Traditional location
@@ -256,13 +275,16 @@ class ActionRingDaemon:
 
             xauthority = None
             for location in xauthority_locations:
+                self.logger.info(f"Checking {location}...")
                 if os.path.exists(location):
                     xauthority = location
-                    self.logger.info(f"Found XAUTHORITY at {xauthority}")
+                    self.logger.info(f"✓ Found XAUTHORITY at {xauthority}")
                     break
+                else:
+                    self.logger.info(f"✗ Not found")
 
             if not xauthority:
-                self.logger.warning("XAUTHORITY not found, trying without it")
+                self.logger.warning("XAUTHORITY not found in any location, trying without it")
                 xauthority = f'{user_home}/.Xauthority'  # Set it anyway
 
             # Prepare environment
@@ -284,12 +306,28 @@ class ActionRingDaemon:
                     os.setuid(user_uid)
                 return result
 
-            subprocess.Popen(
+            self.logger.info("Launching ring menu GUI process...")
+            proc = subprocess.Popen(
                 ['python3', '/usr/local/bin/ring-menu-gui.py'],
                 preexec_fn=demote(user_uid, user_gid),
-                env=env
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE
             )
-            self.logger.info(f"Launched ring menu GUI as {username}")
+            self.logger.info(f"✓ Launched ring menu GUI as {username} (PID: {proc.pid})")
+
+            # Give it a moment to start and check if it's still running
+            import time
+            time.sleep(0.1)
+            if proc.poll() is not None:
+                # Process died
+                stdout, stderr = proc.communicate()
+                self.logger.error(f"Ring menu GUI exited immediately with code {proc.returncode}")
+                if stdout:
+                    self.logger.error(f"stdout: {stdout.decode()}")
+                if stderr:
+                    self.logger.error(f"stderr: {stderr.decode()}")
+
         except Exception as e:
             self.logger.error(f"Failed to launch ring menu: {e}")
             import traceback
