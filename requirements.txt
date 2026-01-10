@@ -1,2 +1,2 @@
-evdev>=1.6.0
-PyYAML>=6.0
+# evdev - Install via system package manager: sudo apt install python3-evdev
+PyYAML

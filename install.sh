@@ -9,17 +9,48 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-# Check if running as root
-if [ "$EUID" -ne 0 ]; then
-    echo -e "${RED}Error: Please run as root (sudo ./install.sh)${NC}"
-    exit 1
+# Parse arguments
+DEV_MODE=false
+if [[ "$1" == "--dev" ]]; then
+    DEV_MODE=true
+    echo -e "${GREEN}Installing in development mode with uv...${NC}"
+else
+    # Check if running as root for system install
+    if [ "$EUID" -ne 0 ]; then
+        echo -e "${RED}Error: Please run as root (sudo ./install.sh) for system installation${NC}"
+        echo -e "${YELLOW}Or use: ./install.sh --dev for development mode${NC}"
+        exit 1
+    fi
+    echo -e "${GREEN}Installing MX Master 4 Action Ring Daemon (system mode)...${NC}"
 fi
 
-echo -e "${GREEN}Installing MX Master 4 Action Ring Daemon...${NC}"
+# Install system dependencies
+echo -e "${YELLOW}Installing system dependencies...${NC}"
+if [ "$DEV_MODE" = false ]; then
+    apt-get update && apt-get install -y python3-evdev python3-yaml
+else
+    # Development mode - check for system evdev
+    if ! dpkg -l | grep -q python3-evdev; then
+        echo -e "${YELLOW}python3-evdev not found. Installing...${NC}"
+        sudo apt-get update && sudo apt-get install -y python3-evdev
+    fi
 
-# Install Python dependencies
-echo -e "${YELLOW}Installing Python dependencies...${NC}"
-pip3 install -r requirements.txt
+    # Install/check uv
+    if ! command -v uv &> /dev/null; then
+        echo -e "${YELLOW}Installing uv...${NC}"
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        export PATH="$HOME/.local/bin:$PATH"
+    fi
+
+    # Sync uv dependencies
+    echo -e "${YELLOW}Syncing uv dependencies...${NC}"
+    uv sync
+
+    echo -e "${GREEN}Development setup complete!${NC}"
+    echo "Run with: uv run python mx-action-ring.py mx-action-ring.yaml"
+    echo "Or use the wrapper: chmod +x mx-action-ring-wrapper.sh && sudo ./mx-action-ring-wrapper.sh mx-action-ring.yaml"
+    exit 0
+fi
 
 # Copy daemon script
 echo -e "${YELLOW}Installing daemon script...${NC}"

@@ -31,7 +31,25 @@ A lightweight, low-latency Python daemon for handling Logitech MX Master 4 actio
 
 ## Installation
 
-### Quick Install
+### Development Setup (with uv)
+
+For development and testing:
+
+```bash
+# Install in development mode
+./install.sh --dev
+
+# Run with uv
+uv run python mx-action-ring.py mx-action-ring.yaml
+
+# Or use the wrapper script
+chmod +x mx-action-ring-wrapper.sh
+sudo ./mx-action-ring-wrapper.sh mx-action-ring.yaml
+```
+
+### System Installation (Production)
+
+For permanent system-wide installation:
 
 ```bash
 sudo ./install.sh
@@ -39,12 +57,18 @@ sudo ./install.sh
 
 ### Manual Install
 
-1. Install dependencies:
+1. Install system dependencies:
 ```bash
-pip3 install -r requirements.txt
+sudo apt install python3-evdev python3-yaml
 ```
 
-2. Copy files:
+2. (Optional) Set up uv for development:
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv sync
+```
+
+3. Copy files:
 ```bash
 sudo cp mx-action-ring.py /usr/local/bin/
 sudo cp mx-action-ring.yaml /etc/
@@ -52,14 +76,14 @@ sudo cp 99-mx-action-ring.rules /etc/udev/rules.d/
 sudo cp mx-action-ring.service /etc/systemd/system/
 ```
 
-3. Reload udev and systemd:
+4. Reload udev and systemd:
 ```bash
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 sudo systemctl daemon-reload
 ```
 
-4. Add yourself to input group (then log out and back in):
+5. Add yourself to input group (then log out and back in):
 ```bash
 sudo usermod -aG input $USER
 ```
