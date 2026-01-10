@@ -14,6 +14,13 @@ gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
 from gi.repository import Gtk, Gdk, GLib, Gio
 
+try:
+    gi.require_version('GdkX11', '4.0')
+    from gi.repository import GdkX11
+    HAS_X11 = True
+except (ValueError, ImportError):
+    HAS_X11 = False
+
 # Setup logging
 logging.basicConfig(
     level=logging.INFO,
@@ -72,6 +79,10 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
         # No auto-hide - menu stays until button pressed again
         self.timeout_id = None
+
+        # Store desired position for X11
+        self.target_x = None
+        self.target_y = None
 
     def setup_menu_items(self):
         """Setup the menu items in a circle"""
@@ -219,21 +230,123 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
         cr.show_text(item.label)
 
     def show_menu(self):
-        """Show the ring menu"""
+        """Show the ring menu at cursor position"""
         logger.info("Showing ring menu")
-        # Position at screen center
-        display = Gdk.Display.get_default()
-        if display:
-            monitor = display.get_monitors()[0]
-            geometry = monitor.get_geometry()
-            logger.info(f"Monitor geometry: {geometry.width}x{geometry.height}")
 
-            # Center on screen
-            self.set_default_size(400, 400)
-            # Note: GTK4 positioning is more complex, may need layer-shell
+        display = Gdk.Display.get_default()
+        if not display:
+            logger.error("No display found")
+            self.present()
+            return
+
+        # Get cursor position
+        seat = display.get_default_seat()
+        if not seat:
+            logger.error("No seat found")
+            self.present()
+            return
+
+        pointer = seat.get_pointer()
+        if not pointer:
+            logger.error("No pointer found")
+            self.present()
+            return
+
+        # Get cursor position (returns surface, x, y)
+        surface = self.get_surface()
+        cursor_x, cursor_y = pointer.get_position()[1], pointer.get_position()[2]
+
+        # Find which monitor contains the cursor
+        monitor = display.get_monitor_at_surface(surface) if surface else display.get_monitors()[0]
+        if not monitor:
+            monitor = display.get_monitors()[0]
+
+        geometry = monitor.get_geometry()
+        logger.info(f"Cursor at ({cursor_x}, {cursor_y})")
+        logger.info(f"Monitor geometry: {geometry.x}, {geometry.y}, {geometry.width}x{geometry.height}")
+
+        # Ring menu size
+        menu_width = 400
+        menu_height = 400
+
+        # Calculate position centered on cursor
+        x = cursor_x - menu_width // 2
+        y = cursor_y - menu_height // 2
+
+        # Keep within monitor bounds
+        # Check left edge
+        if x < geometry.x:
+            x = geometry.x + 10  # 10px padding
+
+        # Check right edge
+        if x + menu_width > geometry.x + geometry.width:
+            x = geometry.x + geometry.width - menu_width - 10
+
+        # Check top edge
+        if y < geometry.y:
+            y = geometry.y + 10
+
+        # Check bottom edge
+        if y + menu_height > geometry.y + geometry.height:
+            y = geometry.y + geometry.height - menu_height - 10
+
+        logger.info(f"Positioning ring menu at ({x}, {y})")
+
+        # Store target position
+        self.target_x = int(x)
+        self.target_y = int(y)
+
+        # Set size and present
+        self.set_default_size(menu_width, menu_height)
+
+        # Connect to realize signal to position after window is created
+        if not self.get_surface():
+            self.connect('realize', self._on_realize)
 
         self.present()
         logger.info("Ring menu presented")
+
+    def _on_realize(self, widget):
+        """Position window after it's realized"""
+        if self.target_x is None or self.target_y is None:
+            logger.warning("No target position set")
+            return
+
+        surface = self.get_surface()
+        if not surface:
+            logger.error("No surface after realize")
+            return
+
+        logger.info(f"Window realized, positioning at ({self.target_x}, {self.target_y})")
+
+        # On X11, we can use native positioning
+        if HAS_X11 and isinstance(surface, GdkX11.X11Surface):
+            try:
+                from ctypes import CDLL, c_void_p, c_int
+                import platform
+
+                # Load X11 library
+                x11 = CDLL('libX11.so.6')
+
+                # Get X11 display and window
+                display = GdkX11.X11Display.get_default()
+                xdisplay = display.get_xdisplay()
+                xwindow = surface.get_xid()
+
+                logger.info(f"Using X11 to move window {xwindow} to ({self.target_x}, {self.target_y})")
+
+                # XMoveWindow(display, window, x, y)
+                x11.XMoveWindow.argtypes = [c_void_p, c_int, c_int, c_int]
+                x11.XMoveWindow(xdisplay, xwindow, self.target_x, self.target_y)
+
+                # Flush
+                x11.XFlush(xdisplay)
+
+                logger.info("✓ Window moved via X11")
+            except Exception as e:
+                logger.error(f"Failed to position window via X11: {e}")
+        else:
+            logger.warning("Not on X11, cannot position window")
 
     def hide_menu(self):
         """Hide the ring menu"""
