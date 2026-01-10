@@ -1,0 +1,112 @@
+# MX Master 4 Action Ring Configuration
+# Place this file at /etc/mx-action-ring.yaml or ~/.config/mx-action-ring.yaml
+
+# Device to monitor
+device:
+  name: "MX Master 4"  # Partial match on device name
+
+# Settings
+settings:
+  rotation_threshold: 15  # Accumulate rotation events before triggering action
+  log_level: "INFO"       # DEBUG, INFO, WARNING, ERROR
+
+# Primary mode - what the action ring does by default
+# Options: volume, workspace, hscroll, custom
+mode: "volume"
+
+# Action definitions (used when mode is "custom")
+actions:
+  # Rotate clockwise
+  rotate_cw:
+    type: "volume"
+    direction: "up"
+
+  # Rotate counter-clockwise
+  rotate_ccw:
+    type: "volume"
+    direction: "down"
+
+  # Tap the action ring
+  tap:
+    type: "keypress"
+    keys: ["KEY_PLAYPAUSE"]
+
+# ============================================================================
+# Example configurations for different modes
+# Comment/uncomment the mode you want to use above
+# ============================================================================
+
+# --- VOLUME CONTROL MODE (default) ---
+# Rotate the ring to control system volume
+# Tap to mute/unmute
+# No additional config needed when mode: "volume"
+
+# --- WORKSPACE SWITCHING MODE ---
+# Uncomment to use workspace switching:
+# mode: "workspace"
+# Rotates through GNOME workspaces up/down
+
+# --- HORIZONTAL SCROLL MODE ---
+# Uncomment to use horizontal scrolling:
+# mode: "hscroll"
+# Useful for timelines, wide documents, etc.
+
+# --- CUSTOM KEYBINDINGS MODE ---
+# Uncomment and configure for custom actions:
+# mode: "custom"
+# actions:
+#   rotate_cw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_TAB"]  # Next browser tab
+#   rotate_ccw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_TAB"]  # Previous tab
+#   tap:
+#     type: "keypress"
+#     keys: ["KEY_LEFTALT", "KEY_TAB"]  # Switch windows
+
+# ============================================================================
+# Advanced Custom Examples
+# ============================================================================
+
+# Media controls:
+# actions:
+#   rotate_cw:
+#     type: "keypress"
+#     keys: ["KEY_NEXTSONG"]
+#   rotate_ccw:
+#     type: "keypress"
+#     keys: ["KEY_PREVIOUSSONG"]
+#   tap:
+#     type: "keypress"
+#     keys: ["KEY_PLAYPAUSE"]
+
+# Zoom in/out:
+# actions:
+#   rotate_cw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_EQUAL"]  # Zoom in
+#   rotate_ccw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_MINUS"]  # Zoom out
+#   tap:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_0"]  # Reset zoom
+
+# Brightness control:
+# actions:
+#   rotate_cw:
+#     type: "keypress"
+#     keys: ["KEY_BRIGHTNESSUP"]
+#   rotate_ccw:
+#     type: "keypress"
+#     keys: ["KEY_BRIGHTNESSDOWN"]
+
+# Undo/Redo:
+# actions:
+#   rotate_cw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_Y"]  # Redo
+#   rotate_ccw:
+#     type: "keypress"
+#     keys: ["KEY_LEFTCTRL", "KEY_Z"]  # Undo
