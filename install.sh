@@ -27,7 +27,7 @@ fi
 # Install system dependencies
 echo -e "${YELLOW}Installing system dependencies...${NC}"
 if [ "$DEV_MODE" = false ]; then
-    apt-get update && apt-get install -y python3-evdev python3-yaml
+    apt-get update && apt-get install -y python3-evdev python3-yaml python3-gi python3-gi-cairo gir1.2-gtk-4.0
 else
     # Development mode - check for system evdev
     if ! dpkg -l | grep -q python3-evdev; then
@@ -55,6 +55,10 @@ fi
 # Copy daemon script
 echo -e "${YELLOW}Installing daemon script...${NC}"
 install -m 755 mx-action-ring.py /usr/local/bin/mx-action-ring.py
+
+# Copy ring menu GUI
+echo -e "${YELLOW}Installing ring menu GUI...${NC}"
+install -m 755 ring-menu-gui.py /usr/local/bin/ring-menu-gui.py
 
 # Copy configuration file if it doesn't exist
 if [ ! -f /etc/mx-action-ring.yaml ]; then

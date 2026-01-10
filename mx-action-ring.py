@@ -172,9 +172,17 @@ class ActionRingDaemon:
             self.rotation_accumulator = 0
 
     def handle_tap(self):
-        """Handle tap events"""
-        action = self.config.get('actions', {}).get('tap')
-        self.execute_action(action)
+        """Handle tap events - show ring menu GUI"""
+        try:
+            # Launch the ring menu GUI
+            import subprocess
+            subprocess.Popen(['python3', '/usr/local/bin/ring-menu-gui.py'])
+            self.logger.info("Launched ring menu GUI")
+        except Exception as e:
+            self.logger.error(f"Failed to launch ring menu: {e}")
+            # Fallback to configured action
+            action = self.config.get('actions', {}).get('tap')
+            self.execute_action(action)
 
     async def process_events(self):
         """Main event processing loop"""
@@ -215,12 +223,8 @@ class ActionRingDaemon:
             self.logger.error("Could not find device. Exiting.")
             return
 
-        # Grab device exclusively to prevent default actions
-        try:
-            self.device.grab()
-            self.logger.info("Grabbed device exclusively - blocking default actions")
-        except Exception as e:
-            self.logger.warning(f"Could not grab device: {e}")
+        # Don't grab device - we only want to monitor rotation events
+        # The system can still handle normal mouse buttons
 
         self.setup_uinput()
         self.running = True
