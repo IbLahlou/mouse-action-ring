@@ -3,7 +3,7 @@
 
 # Device to monitor
 device:
-  name: "MX Master 4"  # Partial match on device name
+  name: "Logitech USB Receiver Mouse"  # Partial match on device name
 
 # Settings
 settings:

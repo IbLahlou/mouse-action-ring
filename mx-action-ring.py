@@ -195,9 +195,10 @@ class ActionRingDaemon:
                         self.handle_rotation(event.value)
 
                 elif event.type == ecodes.EV_KEY:
-                    # Check for custom button that might be the tap
-                    if event.code in [ecodes.BTN_EXTRA, ecodes.BTN_SIDE]:
+                    # Check for action ring button press (BTN_BACK on MX Master 4)
+                    if event.code in [ecodes.BTN_BACK, ecodes.BTN_EXTRA, ecodes.BTN_SIDE]:
                         if event.value == 1:  # Press
+                            self.logger.debug(f"Action ring button pressed: {ecodes.BTN[event.code]}")
                             self.handle_tap()
 
         except asyncio.CancelledError:
@@ -214,6 +215,13 @@ class ActionRingDaemon:
             self.logger.error("Could not find device. Exiting.")
             return
 
+        # Grab device exclusively to prevent default actions
+        try:
+            self.device.grab()
+            self.logger.info("Grabbed device exclusively - blocking default actions")
+        except Exception as e:
+            self.logger.warning(f"Could not grab device: {e}")
+
         self.setup_uinput()
         self.running = True
 
@@ -228,6 +236,13 @@ class ActionRingDaemon:
         """Graceful shutdown"""
         self.logger.info("Shutting down...")
         self.running = False
+
+        if self.device:
+            try:
+                self.device.ungrab()
+                self.logger.info("Released device grab")
+            except Exception as e:
+                self.logger.warning(f"Could not ungrab device: {e}")
 
         if self.uinput:
             self.uinput.close()
