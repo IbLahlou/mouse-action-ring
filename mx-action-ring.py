@@ -206,35 +206,63 @@ class ActionRingDaemon:
                 self.logger.error(f"Could not find user: {username}")
                 return
 
-            # Find the display
+            # Find the display by checking active sessions
             display = None
-            wayland_display = None
+            xauthority = None
 
-            # Check common locations
-            for candidate in [':0', ':1']:
-                if os.path.exists(f'/tmp/.X11-unix/X{candidate[1:]}'):
-                    display = candidate
-                    break
+            # Try to get display from loginctl
+            try:
+                result = subprocess.run(
+                    ['loginctl', 'list-sessions', '--no-legend'],
+                    capture_output=True, text=True, timeout=2
+                )
+                for line in result.stdout.split('\n'):
+                    if username in line:
+                        session_id = line.split()[0]
+                        # Get session info
+                        session_info = subprocess.run(
+                            ['loginctl', 'show-session', session_id, '-p', 'Display', '-p', 'Type'],
+                            capture_output=True, text=True, timeout=2
+                        )
+                        for info_line in session_info.stdout.split('\n'):
+                            if info_line.startswith('Display='):
+                                display = info_line.split('=', 1)[1].strip()
+                                if display:
+                                    break
+                        if display:
+                            break
+            except Exception as e:
+                self.logger.warning(f"Could not get display from loginctl: {e}")
 
-            # Check for Wayland
-            wayland_socket = f'/run/user/{user_uid}/wayland-0'
-            if os.path.exists(wayland_socket):
-                wayland_display = 'wayland-0'
+            # Fallback: check common X11 sockets
+            if not display:
+                for candidate in [':1', ':0']:
+                    socket_path = f'/tmp/.X11-unix/X{candidate[1:]}'
+                    if os.path.exists(socket_path):
+                        display = candidate
+                        self.logger.info(f"Found X11 socket at {socket_path}")
+                        break
+
+            if not display:
+                self.logger.error("Could not find display")
+                return
+
+            # Find XAUTHORITY file
+            xauthority = f'{user_home}/.Xauthority'
+            if not os.path.exists(xauthority):
+                # Try runtime dir
+                xauthority = f'/run/user/{user_uid}/.Xauthority'
 
             # Prepare environment
             env = os.environ.copy()
             env['HOME'] = user_home
             env['USER'] = username
             env['LOGNAME'] = username
+            env['DISPLAY'] = display
+            env['XAUTHORITY'] = xauthority
+            env['XDG_RUNTIME_DIR'] = f'/run/user/{user_uid}'
 
-            if wayland_display:
-                env['WAYLAND_DISPLAY'] = wayland_display
-                env['XDG_RUNTIME_DIR'] = f'/run/user/{user_uid}'
-            elif display:
-                env['DISPLAY'] = display
-            else:
-                self.logger.error("Could not find display")
-                return
+            self.logger.info(f"Launching GUI with DISPLAY={display} as user {username} (uid={user_uid})")
 
             # Launch as user
             def demote(user_uid, user_gid):
