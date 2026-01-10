@@ -239,25 +239,66 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
             self.present()
             return
 
-        # Get cursor position
-        seat = display.get_default_seat()
-        if not seat:
-            logger.error("No seat found")
-            self.present()
-            return
+        # Get cursor position using X11 directly since GTK4 removed easy cursor queries
+        cursor_x, cursor_y = 0, 0
+        try:
+            if HAS_X11:
+                from ctypes import CDLL, c_void_p, c_int, c_uint, byref
 
-        pointer = seat.get_pointer()
-        if not pointer:
-            logger.error("No pointer found")
-            self.present()
-            return
+                x11 = CDLL('libX11.so.6')
 
-        # Get cursor position (returns surface, x, y)
-        surface = self.get_surface()
-        cursor_x, cursor_y = pointer.get_position()[1], pointer.get_position()[2]
+                # Get X11 display
+                x11_display = GdkX11.X11Display.get_default()
+                xdisplay = x11_display.get_xdisplay()
+
+                # Get root window
+                x11.XDefaultRootWindow.argtypes = [c_void_p]
+                x11.XDefaultRootWindow.restype = c_int
+                root = x11.XDefaultRootWindow(xdisplay)
+
+                # Query pointer position
+                x11.XQueryPointer.argtypes = [c_void_p, c_int, c_void_p, c_void_p,
+                                              c_void_p, c_void_p, c_void_p, c_void_p, c_void_p]
+                x11.XQueryPointer.restype = c_int
+
+                root_return = c_int()
+                child_return = c_int()
+                root_x = c_int()
+                root_y = c_int()
+                win_x = c_int()
+                win_y = c_int()
+                mask = c_uint()
+
+                x11.XQueryPointer(xdisplay, root, byref(root_return), byref(child_return),
+                                 byref(root_x), byref(root_y), byref(win_x), byref(win_y), byref(mask))
+
+                cursor_x = root_x.value
+                cursor_y = root_y.value
+                logger.info(f"Got cursor position from X11: ({cursor_x}, {cursor_y})")
+            else:
+                logger.warning("X11 not available, using default position")
+                # Fallback to center of first monitor
+                monitor = display.get_monitors()[0]
+                geometry = monitor.get_geometry()
+                cursor_x = geometry.x + geometry.width // 2
+                cursor_y = geometry.y + geometry.height // 2
+        except Exception as e:
+            logger.error(f"Failed to get cursor position: {e}")
+            # Fallback to center of first monitor
+            monitor = display.get_monitors()[0]
+            geometry = monitor.get_geometry()
+            cursor_x = geometry.x + geometry.width // 2
+            cursor_y = geometry.y + geometry.height // 2
 
         # Find which monitor contains the cursor
-        monitor = display.get_monitor_at_surface(surface) if surface else display.get_monitors()[0]
+        monitor = None
+        for mon in display.get_monitors():
+            geom = mon.get_geometry()
+            if (geom.x <= cursor_x < geom.x + geom.width and
+                geom.y <= cursor_y < geom.y + geom.height):
+                monitor = mon
+                break
+
         if not monitor:
             monitor = display.get_monitors()[0]
 
