@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""
+MX Master 4 Action Ring Daemon
+Low-latency Python daemon for handling Logitech MX Master 4 action ring events
+"""
+
+import asyncio
+import signal
+import sys
+import yaml
+import logging
+from pathlib import Path
+from dataclasses import dataclass
+from typing import Dict, Optional
+import evdev
+from evdev import InputDevice, ecodes, UInput
+
+
+@dataclass
+class ActionConfig:
+    """Configuration for an action"""
+    action_type: str
+    value: any
+
+
+class ActionRingDaemon:
+    """Main daemon class for handling action ring events"""
+
+    def __init__(self, config_path: str = "/etc/mx-action-ring.yaml"):
+        self.config_path = config_path
+        self.config = {}
+        self.device: Optional[InputDevice] = None
+        self.uinput: Optional[UInput] = None
+        self.running = False
+        self.rotation_accumulator = 0
+        self.proximity_active = False
+
+        # Setup logging
+        logging.basicConfig(
+            level=logging.INFO,
+            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+        )
+        self.logger = logging.getLogger("MXActionRing")
+
+    def load_config(self):
+        """Load configuration from YAML file"""
+        try:
+            with open(self.config_path, 'r') as f:
+                self.config = yaml.safe_load(f)
+            self.logger.info(f"Loaded configuration from {self.config_path}")
+        except FileNotFoundError:
+            self.logger.error(f"Config file not found: {self.config_path}")
+            sys.exit(1)
+        except yaml.YAMLError as e:
+            self.logger.error(f"Error parsing config: {e}")
+            sys.exit(1)
+
+    def find_device(self) -> Optional[InputDevice]:
+        """Find the MX Master 4 device"""
+        device_name = self.config.get('device', {}).get('name', 'MX Master 4')
+
+        devices = [evdev.InputDevice(path) for path in evdev.list_devices()]
+        for device in devices:
+            if device_name.lower() in device.name.lower():
+                self.logger.info(f"Found device: {device.name} at {device.path}")
+                return device
+
+        self.logger.warning(f"Device '{device_name}' not found")
+        return None
+
+    def setup_uinput(self):
+        """Setup virtual input device for injecting events"""
+        capabilities = {
+            ecodes.EV_KEY: [
+                ecodes.KEY_VOLUMEUP,
+                ecodes.KEY_VOLUMEDOWN,
+                ecodes.KEY_MUTE,
+                ecodes.KEY_PLAYPAUSE,
+                ecodes.KEY_NEXTSONG,
+                ecodes.KEY_PREVIOUSSONG,
+                ecodes.KEY_LEFTCTRL,
+                ecodes.KEY_LEFTALT,
+                ecodes.KEY_LEFTSHIFT,
+                ecodes.KEY_UP,
+                ecodes.KEY_DOWN,
+                ecodes.KEY_LEFT,
+                ecodes.KEY_RIGHT,
+            ],
+            ecodes.EV_REL: [
+                ecodes.REL_WHEEL,
+                ecodes.REL_HWHEEL,
+            ]
+        }
+
+        self.uinput = UInput(capabilities, name='mx-action-ring-virtual')
+        self.logger.info("Created virtual input device")
+
+    def execute_action(self, action_config: Dict):
+        """Execute an action based on configuration"""
+        if not action_config:
+            return
+
+        action_type = action_config.get('type')
+
+        if action_type == 'volume':
+            direction = action_config.get('direction', 'up')
+            key = ecodes.KEY_VOLUMEUP if direction == 'up' else ecodes.KEY_VOLUMEDOWN
+            self.uinput.write(ecodes.EV_KEY, key, 1)
+            self.uinput.write(ecodes.EV_KEY, key, 0)
+            self.uinput.syn()
+
+        elif action_type == 'workspace':
+            direction = action_config.get('direction', 'next')
+            # GNOME workspace switching: Ctrl+Alt+Up/Down
+            ctrl = ecodes.KEY_LEFTCTRL
+            alt = ecodes.KEY_LEFTALT
+            arrow = ecodes.KEY_UP if direction == 'prev' else ecodes.KEY_DOWN
+
+            self.uinput.write(ecodes.EV_KEY, ctrl, 1)
+            self.uinput.write(ecodes.EV_KEY, alt, 1)
+            self.uinput.write(ecodes.EV_KEY, arrow, 1)
+            self.uinput.write(ecodes.EV_KEY, arrow, 0)
+            self.uinput.write(ecodes.EV_KEY, alt, 0)
+            self.uinput.write(ecodes.EV_KEY, ctrl, 0)
+            self.uinput.syn()
+
+        elif action_type == 'hscroll':
+            direction = action_config.get('direction', 1)
+            amount = action_config.get('amount', 1)
+            self.uinput.write(ecodes.EV_REL, ecodes.REL_HWHEEL, direction * amount)
+            self.uinput.syn()
+
+        elif action_type == 'keypress':
+            keys = action_config.get('keys', [])
+            # Press all keys
+            for key_name in keys:
+                key_code = getattr(ecodes, key_name, None)
+                if key_code:
+                    self.uinput.write(ecodes.EV_KEY, key_code, 1)
+
+            # Release all keys
+            for key_name in keys:
+                key_code = getattr(ecodes, key_name, None)
+                if key_code:
+                    self.uinput.write(ecodes.EV_KEY, key_code, 0)
+
+            self.uinput.syn()
+
+    def handle_rotation(self, value: int):
+        """Handle rotation events with accumulation and threshold"""
+        threshold = self.config.get('settings', {}).get('rotation_threshold', 15)
+        mode = self.config.get('mode', 'volume')
+
+        self.rotation_accumulator += value
+
+        # Check if we've crossed the threshold
+        if abs(self.rotation_accumulator) >= threshold:
+            direction = 'up' if self.rotation_accumulator > 0 else 'down'
+
+            if mode == 'volume':
+                self.execute_action({'type': 'volume', 'direction': direction})
+            elif mode == 'workspace':
+                direction = 'next' if self.rotation_accumulator > 0 else 'prev'
+                self.execute_action({'type': 'workspace', 'direction': direction})
+            elif mode == 'hscroll':
+                dir_val = 1 if self.rotation_accumulator > 0 else -1
+                self.execute_action({'type': 'hscroll', 'direction': dir_val})
+            elif mode == 'custom':
+                action = self.config.get('actions', {}).get('rotate_cw' if direction == 'up' else 'rotate_ccw')
+                self.execute_action(action)
+
+            self.rotation_accumulator = 0
+
+    def handle_tap(self):
+        """Handle tap events"""
+        action = self.config.get('actions', {}).get('tap')
+        self.execute_action(action)
+
+    async def process_events(self):
+        """Main event processing loop"""
+        if not self.device:
+            self.logger.error("No device available")
+            return
+
+        self.logger.info("Starting event processing loop")
+
+        try:
+            async for event in self.device.async_read_loop():
+                # Look for specific HID++ events or standard input events
+                # Note: This is a simplified version. Real HID++ protocol handling
+                # would require parsing raw HID reports
+
+                if event.type == ecodes.EV_REL:
+                    if event.code == ecodes.REL_DIAL or event.code == ecodes.REL_WHEEL:
+                        self.handle_rotation(event.value)
+
+                elif event.type == ecodes.EV_KEY:
+                    # Check for custom button that might be the tap
+                    if event.code in [ecodes.BTN_EXTRA, ecodes.BTN_SIDE]:
+                        if event.value == 1:  # Press
+                            self.handle_tap()
+
+        except asyncio.CancelledError:
+            self.logger.info("Event processing cancelled")
+        except Exception as e:
+            self.logger.error(f"Error in event loop: {e}")
+
+    async def run(self):
+        """Main run loop"""
+        self.load_config()
+        self.device = self.find_device()
+
+        if not self.device:
+            self.logger.error("Could not find device. Exiting.")
+            return
+
+        self.setup_uinput()
+        self.running = True
+
+        # Setup signal handlers
+        loop = asyncio.get_event_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, lambda: asyncio.create_task(self.shutdown()))
+
+        await self.process_events()
+
+    async def shutdown(self):
+        """Graceful shutdown"""
+        self.logger.info("Shutting down...")
+        self.running = False
+
+        if self.uinput:
+            self.uinput.close()
+
+        # Cancel current task
+        tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        for task in tasks:
+            task.cancel()
+
+
+def main():
+    """Main entry point"""
+    config_path = sys.argv[1] if len(sys.argv) > 1 else "/etc/mx-action-ring.yaml"
+
+    daemon = ActionRingDaemon(config_path)
+
+    try:
+        asyncio.run(daemon.run())
+    except KeyboardInterrupt:
+        print("\nExiting...")
+    except Exception as e:
+        print(f"Fatal error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
