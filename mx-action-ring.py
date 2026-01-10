@@ -174,12 +174,85 @@ class ActionRingDaemon:
     def handle_tap(self):
         """Handle tap events - show ring menu GUI"""
         try:
-            # Launch the ring menu GUI
+            # Launch the ring menu GUI as the logged-in user with display access
             import subprocess
-            subprocess.Popen(['python3', '/usr/local/bin/ring-menu-gui.py'])
-            self.logger.info("Launched ring menu GUI")
+            import os
+            import pwd
+
+            # Find the logged-in user and their display
+            # Get user from SUDO_USER or find active session
+            username = os.environ.get('SUDO_USER')
+            if not username:
+                # Try to find active graphical session
+                try:
+                    result = subprocess.run(['who'], capture_output=True, text=True)
+                    for line in result.stdout.split('\n'):
+                        if line and '(:' in line:  # Has X display
+                            username = line.split()[0]
+                            break
+                except:
+                    pass
+
+            if not username:
+                username = 'ild01'  # Fallback to your username
+
+            # Get user's info
+            try:
+                pw_record = pwd.getpwnam(username)
+                user_uid = pw_record.pw_uid
+                user_gid = pw_record.pw_gid
+                user_home = pw_record.pw_dir
+            except:
+                self.logger.error(f"Could not find user: {username}")
+                return
+
+            # Find the display
+            display = None
+            wayland_display = None
+
+            # Check common locations
+            for candidate in [':0', ':1']:
+                if os.path.exists(f'/tmp/.X11-unix/X{candidate[1:]}'):
+                    display = candidate
+                    break
+
+            # Check for Wayland
+            wayland_socket = f'/run/user/{user_uid}/wayland-0'
+            if os.path.exists(wayland_socket):
+                wayland_display = 'wayland-0'
+
+            # Prepare environment
+            env = os.environ.copy()
+            env['HOME'] = user_home
+            env['USER'] = username
+            env['LOGNAME'] = username
+
+            if wayland_display:
+                env['WAYLAND_DISPLAY'] = wayland_display
+                env['XDG_RUNTIME_DIR'] = f'/run/user/{user_uid}'
+            elif display:
+                env['DISPLAY'] = display
+            else:
+                self.logger.error("Could not find display")
+                return
+
+            # Launch as user
+            def demote(user_uid, user_gid):
+                def result():
+                    os.setgid(user_gid)
+                    os.setuid(user_uid)
+                return result
+
+            subprocess.Popen(
+                ['python3', '/usr/local/bin/ring-menu-gui.py'],
+                preexec_fn=demote(user_uid, user_gid),
+                env=env
+            )
+            self.logger.info(f"Launched ring menu GUI as {username}")
         except Exception as e:
             self.logger.error(f"Failed to launch ring menu: {e}")
+            import traceback
+            self.logger.error(traceback.format_exc())
             # Fallback to configured action
             action = self.config.get('actions', {}).get('tap')
             self.execute_action(action)
