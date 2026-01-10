@@ -247,11 +247,23 @@ class ActionRingDaemon:
                 self.logger.error("Could not find display")
                 return
 
-            # Find XAUTHORITY file
-            xauthority = f'{user_home}/.Xauthority'
-            if not os.path.exists(xauthority):
-                # Try runtime dir
-                xauthority = f'/run/user/{user_uid}/.Xauthority'
+            # Find XAUTHORITY file - check multiple locations
+            xauthority_locations = [
+                f'/run/user/{user_uid}/gdm/Xauthority',  # GDM location
+                f'{user_home}/.Xauthority',               # Traditional location
+                f'/run/user/{user_uid}/.Xauthority',      # Runtime dir
+            ]
+
+            xauthority = None
+            for location in xauthority_locations:
+                if os.path.exists(location):
+                    xauthority = location
+                    self.logger.info(f"Found XAUTHORITY at {xauthority}")
+                    break
+
+            if not xauthority:
+                self.logger.warning("XAUTHORITY not found, trying without it")
+                xauthority = f'{user_home}/.Xauthority'  # Set it anyway
 
             # Prepare environment
             env = os.environ.copy()
@@ -261,8 +273,9 @@ class ActionRingDaemon:
             env['DISPLAY'] = display
             env['XAUTHORITY'] = xauthority
             env['XDG_RUNTIME_DIR'] = f'/run/user/{user_uid}'
+            env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path=/run/user/{user_uid}/bus'
 
-            self.logger.info(f"Launching GUI with DISPLAY={display} as user {username} (uid={user_uid})")
+            self.logger.info(f"Launching GUI with DISPLAY={display} XAUTHORITY={xauthority} as user {username} (uid={user_uid})")
 
             # Launch as user
             def demote(user_uid, user_gid):
