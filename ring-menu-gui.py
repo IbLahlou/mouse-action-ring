@@ -8,10 +8,22 @@ import gi
 import sys
 import math
 import subprocess
+import logging
 
 gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
 from gi.repository import Gtk, Gdk, GLib, Gio
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - RingMenu - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler('/tmp/ring-menu-gui.log')
+    ]
+)
+logger = logging.getLogger("RingMenu")
 
 class RingMenuItem:
     """Represents a single item in the ring menu"""
@@ -27,6 +39,7 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
     def __init__(self, app):
         super().__init__(application=app)
+        logger.info("Initializing RingMenuOverlay")
 
         # Window setup - fullscreen transparent overlay
         self.set_decorated(False)
@@ -34,6 +47,7 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
         # Make window transparent and appear above everything
         self.set_opacity(0.95)
+        logger.info("Window configured: 400x400, opacity=0.95")
 
         # Create drawing area for the ring
         self.drawing_area = Gtk.DrawingArea()
@@ -137,11 +151,14 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
     def on_click(self, gesture, n_press, x, y):
         """Handle click on menu item"""
+        logger.info(f"Click detected at ({x}, {y})")
         if self.hovered_item:
+            logger.info(f"Executing action: {self.hovered_item.label}")
             self.hovered_item.action_callback()
             self.hide_menu()
         else:
             # Click outside - close menu
+            logger.info("Click outside menu - closing")
             self.hide_menu()
 
     def on_key_pressed(self, controller, keyval, keycode, state):
@@ -208,21 +225,25 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
     def show_menu(self):
         """Show the ring menu"""
+        logger.info("Showing ring menu")
         # Position at screen center
         display = Gdk.Display.get_default()
         if display:
             monitor = display.get_monitors()[0]
             geometry = monitor.get_geometry()
+            logger.info(f"Monitor geometry: {geometry.width}x{geometry.height}")
 
             # Center on screen
             self.set_default_size(400, 400)
             # Note: GTK4 positioning is more complex, may need layer-shell
 
         self.present()
+        logger.info("Ring menu presented")
         self.reset_auto_hide()
 
     def hide_menu(self):
         """Hide the ring menu"""
+        logger.info("Hiding ring menu")
         if self.timeout_id:
             GLib.source_remove(self.timeout_id)
             self.timeout_id = None
@@ -237,39 +258,83 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
     # Action callbacks
     def volume_up(self):
         """Increase volume"""
-        subprocess.run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '+5%'])
-        print("Volume up")
+        logger.info("ACTION: Volume up")
+        try:
+            result = subprocess.run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '+5%'],
+                                  capture_output=True, text=True)
+            if result.returncode == 0:
+                logger.info("✓ Volume increased")
+            else:
+                logger.error(f"Failed to increase volume: {result.stderr}")
+        except Exception as e:
+            logger.error(f"Error increasing volume: {e}")
 
     def volume_down(self):
         """Decrease volume"""
-        subprocess.run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '-5%'])
-        print("Volume down")
+        logger.info("ACTION: Volume down")
+        try:
+            result = subprocess.run(['pactl', 'set-sink-volume', '@DEFAULT_SINK@', '-5%'],
+                                  capture_output=True, text=True)
+            if result.returncode == 0:
+                logger.info("✓ Volume decreased")
+            else:
+                logger.error(f"Failed to decrease volume: {result.stderr}")
+        except Exception as e:
+            logger.error(f"Error decreasing volume: {e}")
 
     def toggle_mute(self):
         """Toggle mute"""
-        subprocess.run(['pactl', 'set-sink-mute', '@DEFAULT_SINK@', 'toggle'])
-        print("Toggle mute")
+        logger.info("ACTION: Toggle mute")
+        try:
+            result = subprocess.run(['pactl', 'set-sink-mute', '@DEFAULT_SINK@', 'toggle'],
+                                  capture_output=True, text=True)
+            if result.returncode == 0:
+                logger.info("✓ Mute toggled")
+            else:
+                logger.error(f"Failed to toggle mute: {result.stderr}")
+        except Exception as e:
+            logger.error(f"Error toggling mute: {e}")
 
     def next_desktop(self):
         """Switch to next virtual desktop"""
-        subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell',
+        logger.info("ACTION: Next desktop")
+        try:
+            result = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell',
                        '--object-path', '/org/gnome/Shell',
                        '--method', 'org.gnome.Shell.Eval',
-                       'global.workspace_manager.get_active_workspace().get_neighbor(Meta.MotionDirection.DOWN).activate(global.get_current_time());'])
-        print("Next desktop")
+                       'global.workspace_manager.get_active_workspace().get_neighbor(Meta.MotionDirection.DOWN).activate(global.get_current_time());'],
+                       capture_output=True, text=True)
+            if result.returncode == 0:
+                logger.info("✓ Switched to next desktop")
+            else:
+                logger.error(f"Failed to switch desktop: {result.stderr}")
+        except Exception as e:
+            logger.error(f"Error switching desktop: {e}")
 
     def prev_desktop(self):
         """Switch to previous virtual desktop"""
-        subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell',
+        logger.info("ACTION: Previous desktop")
+        try:
+            result = subprocess.run(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell',
                        '--object-path', '/org/gnome/Shell',
                        '--method', 'org.gnome.Shell.Eval',
-                       'global.workspace_manager.get_active_workspace().get_neighbor(Meta.MotionDirection.UP).activate(global.get_current_time());'])
-        print("Previous desktop")
+                       'global.workspace_manager.get_active_workspace().get_neighbor(Meta.MotionDirection.UP).activate(global.get_current_time());'],
+                       capture_output=True, text=True)
+            if result.returncode == 0:
+                logger.info("✓ Switched to previous desktop")
+            else:
+                logger.error(f"Failed to switch desktop: {result.stderr}")
+        except Exception as e:
+            logger.error(f"Error switching desktop: {e}")
 
     def open_settings(self):
         """Open settings"""
-        subprocess.run(['gnome-control-center'])
-        print("Open settings")
+        logger.info("ACTION: Open settings")
+        try:
+            subprocess.Popen(['gnome-control-center'])
+            logger.info("✓ Launched settings")
+        except Exception as e:
+            logger.error(f"Error opening settings: {e}")
 
 
 class RingMenuApp(Gtk.Application):
@@ -282,8 +347,12 @@ class RingMenuApp(Gtk.Application):
 
     def do_activate(self):
         """Application activation"""
+        logger.info("Application activated")
         if not self.window:
+            logger.info("Creating new RingMenuOverlay window")
             self.window = RingMenuOverlay(self)
+        else:
+            logger.info("Reusing existing window")
         self.window.show_menu()
 
 def main():
