@@ -1,0 +1,29 @@
+[Unit]
+Description=MX Master 4 Action Ring Daemon
+Documentation=https://github.com/yourusername/mx-action-ring
+After=network.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mx-action-ring.py /etc/mx-action-ring.yaml
+Restart=on-failure
+RestartSec=5s
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/dev/input /dev/uinput
+
+# Resource limits
+MemoryMax=100M
+CPUQuota=20%
+
+# User/Group (will be set by installation script)
+User=root
+Group=root
+
+[Install]
+WantedBy=multi-user.target
