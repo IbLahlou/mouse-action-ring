@@ -70,9 +70,8 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
         self.item_radius = 40
         self.hovered_item = None
 
-        # Auto-hide timeout
+        # No auto-hide - menu stays until button pressed again
         self.timeout_id = None
-        self.auto_hide_delay = 3000  # 3 seconds
 
     def setup_menu_items(self):
         """Setup the menu items in a circle"""
@@ -146,20 +145,16 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
         self.drawing_area.queue_draw()
 
-        # Reset auto-hide timer
-        self.reset_auto_hide()
-
     def on_click(self, gesture, n_press, x, y):
         """Handle click on menu item"""
         logger.info(f"Click detected at ({x}, {y})")
         if self.hovered_item:
             logger.info(f"Executing action: {self.hovered_item.label}")
             self.hovered_item.action_callback()
-            self.hide_menu()
+            # Don't close - menu stays open until button pressed again
         else:
-            # Click outside - close menu
-            logger.info("Click outside menu - closing")
-            self.hide_menu()
+            # Click outside - don't close, just log
+            logger.info("Click outside menu items")
 
     def on_key_pressed(self, controller, keyval, keycode, state):
         """Handle key press (ESC to close)"""
@@ -239,21 +234,11 @@ class RingMenuOverlay(Gtk.ApplicationWindow):
 
         self.present()
         logger.info("Ring menu presented")
-        self.reset_auto_hide()
 
     def hide_menu(self):
         """Hide the ring menu"""
         logger.info("Hiding ring menu")
-        if self.timeout_id:
-            GLib.source_remove(self.timeout_id)
-            self.timeout_id = None
         self.close()
-
-    def reset_auto_hide(self):
-        """Reset the auto-hide timeout"""
-        if self.timeout_id:
-            GLib.source_remove(self.timeout_id)
-        self.timeout_id = GLib.timeout_add(self.auto_hide_delay, self.hide_menu)
 
     # Action callbacks
     def volume_up(self):

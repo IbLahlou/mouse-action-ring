@@ -35,6 +35,9 @@ class ActionRingDaemon:
         self.rotation_accumulator = 0
         self.proximity_active = False
 
+        # Track ring menu process for toggle behavior
+        self.ring_menu_proc = None
+
         # Setup logging
         logging.basicConfig(
             level=logging.INFO,
@@ -172,13 +175,26 @@ class ActionRingDaemon:
             self.rotation_accumulator = 0
 
     def handle_tap(self):
-        """Handle tap events - show ring menu GUI"""
+        """Handle tap events - toggle ring menu GUI"""
         try:
+            # Check if ring menu is already running
+            if self.ring_menu_proc and self.ring_menu_proc.poll() is None:
+                # Menu is running, close it
+                self.logger.info("Ring menu already open, closing it")
+                self.ring_menu_proc.terminate()
+                try:
+                    self.ring_menu_proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.ring_menu_proc.kill()
+                self.ring_menu_proc = None
+                return
+
             # Launch the ring menu GUI as the logged-in user with display access
             import subprocess
             import os
             import pwd
 
+            self.logger.info("Opening ring menu")
             # Find the logged-in user and their display
             # Get user from SUDO_USER or find active session
             self.logger.info("Starting display detection...")
@@ -320,26 +336,27 @@ class ActionRingDaemon:
                 return result
 
             self.logger.info("Launching ring menu GUI process...")
-            proc = subprocess.Popen(
+            self.ring_menu_proc = subprocess.Popen(
                 ['python3', '/usr/local/bin/ring-menu-gui.py'],
                 preexec_fn=demote(user_uid, user_gid),
                 env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE
             )
-            self.logger.info(f"✓ Launched ring menu GUI as {username} (PID: {proc.pid})")
+            self.logger.info(f"✓ Launched ring menu GUI as {username} (PID: {self.ring_menu_proc.pid})")
 
             # Give it a moment to start and check if it's still running
             import time
             time.sleep(0.1)
-            if proc.poll() is not None:
+            if self.ring_menu_proc.poll() is not None:
                 # Process died
-                stdout, stderr = proc.communicate()
-                self.logger.error(f"Ring menu GUI exited immediately with code {proc.returncode}")
+                stdout, stderr = self.ring_menu_proc.communicate()
+                self.logger.error(f"Ring menu GUI exited immediately with code {self.ring_menu_proc.returncode}")
                 if stdout:
                     self.logger.error(f"stdout: {stdout.decode()}")
                 if stderr:
                     self.logger.error(f"stderr: {stderr.decode()}")
+                self.ring_menu_proc = None
 
         except Exception as e:
             self.logger.error(f"Failed to launch ring menu: {e}")
