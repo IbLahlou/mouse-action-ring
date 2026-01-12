@@ -1,6 +1,27 @@
 # MX Master 4 Action Ring Daemon
 
+![Python](https://img.shields.io/badge/Python-3.8+-3776AB?style=flat&logo=python&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-FCC624?style=flat&logo=linux&logoColor=black)
+![GNOME](https://img.shields.io/badge/GNOME-4A86CF?style=flat&logo=gnome&logoColor=white)
+![systemd](https://img.shields.io/badge/systemd-000000?style=flat&logo=systemd&logoColor=white)
+![GTK4](https://img.shields.io/badge/GTK4-7FE719?style=flat&logo=gtk&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-green?style=flat)
+
 A lightweight, low-latency Python daemon for handling Logitech MX Master 4 action ring events on Linux with GNOME.
+
+## Table of Contents
+
+- [Features](#features)
+- [Why This Instead of logiops?](#why-this-instead-of-logiops)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Architecture](#architecture)
+- [Performance](#performance)
+- [Project Structure](#project-structure)
 
 ## Features
 
@@ -36,15 +57,12 @@ A lightweight, low-latency Python daemon for handling Logitech MX Master 4 actio
 For development and testing:
 
 ```bash
-# Install in development mode
-./install.sh --dev
-
 # Run with uv
-uv run python mx-action-ring.py mx-action-ring.yaml
+uv run python bin/mx-action-ring.py config/mx-action-ring.yaml
 
 # Or use the wrapper script
-chmod +x mx-action-ring-wrapper.sh
-sudo ./mx-action-ring-wrapper.sh mx-action-ring.yaml
+chmod +x scripts/mx-action-ring-wrapper.sh
+sudo scripts/mx-action-ring-wrapper.sh config/mx-action-ring.yaml
 ```
 
 ### System Installation (Production)
@@ -70,10 +88,10 @@ uv sync
 
 3. Copy files:
 ```bash
-sudo cp mx-action-ring.py /usr/local/bin/
-sudo cp mx-action-ring.yaml /etc/
-sudo cp 99-mx-action-ring.rules /etc/udev/rules.d/
-sudo cp mx-action-ring.service /etc/systemd/system/
+sudo cp bin/mx-action-ring.py /usr/local/bin/
+sudo cp config/mx-action-ring.yaml /etc/
+sudo cp udev/99-mx-action-ring.rules /etc/udev/rules.d/
+sudo cp systemd/mx-action-ring.service /etc/systemd/system/
 ```
 
 4. Reload udev and systemd:
@@ -159,6 +177,31 @@ sudo journalctl -u mx-action-ring -f
 sudo /usr/local/bin/mx-action-ring.py /etc/mx-action-ring.yaml
 ```
 
+## Development
+
+### VS Code Setup
+
+This project includes VS Code configuration files for an optimal development experience:
+
+**Recommended Extensions** (`.vscode/extensions.json`):
+- **Python** - Python language support with IntelliSense, linting, debugging
+- **Pylance** - Fast, feature-rich language support for Python
+- **Python Debugger** - Python debugging support
+- **YAML** - YAML language support for config files
+- **Even Better TOML** - TOML language support
+
+VS Code will automatically prompt you to install these when you open the project.
+
+**Pre-configured Launch Configurations** (`.vscode/launch.json`):
+- Debug MX Action Ring daemon
+- Debug Ring Menu GUI
+- Debug Test Events script
+
+**Project Settings** (`.vscode/settings.json`):
+- Python interpreter configured for `.venv`
+- Format on save enabled
+- YAML and Python-specific formatting rules
+
 ## Troubleshooting
 
 ### Device not found
@@ -210,6 +253,31 @@ Select your mouse and rotate the action ring to see what events are generated.
 - Currently designed for MX Master 4 (easily adaptable to other devices)
 - Requires root or input group membership
 - GNOME-specific workspace switching (easily modified for other DEs)
+
+## Project Structure
+
+```
+mx-action-ring/
+├── bin/                          # Executable scripts
+│   ├── mx-action-ring.py        # Main daemon (evdev handler)
+│   └── ring-menu-gui.py         # GTK4 ring menu interface
+├── config/                       # Configuration files
+│   └── mx-action-ring.yaml      # Default configuration
+├── scripts/                      # Development utilities
+│   ├── mx-action-ring-wrapper.sh # Dev wrapper with uv support
+│   └── test-events.py           # Event testing utility
+├── systemd/                      # System service files
+│   └── mx-action-ring.service   # Systemd unit file
+├── udev/                         # Device rules
+│   └── 99-mx-action-ring.rules  # Input device permissions
+├── .vscode/                      # VS Code configuration
+│   ├── extensions.json          # Recommended extensions
+│   ├── launch.json              # Debug configurations
+│   └── settings.json            # Project settings
+├── install.sh                    # Automated installation script
+├── pyproject.toml               # Python project metadata
+└── README.md                    # This file
+```
 
 ## Contributing
 
